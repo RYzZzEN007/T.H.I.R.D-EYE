@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.DS_Store
+venv/
+convert-env/
+
+data/processed/
+data/generated/
+data/grids/
+*.zip
+*.img
+*.gz
