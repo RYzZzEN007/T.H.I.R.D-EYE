@@ -1,0 +1,15 @@
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: true
+      dhcp6: true
+      optional: true
+  wifis:
+    wlan0:
+      dhcp4: true
+      regulatory-domain: "IN"
+      access-points:
+        "Ryzzzen":
+          password: "3ef62bbfe4d76f5f2f85ec74a5672902dbbe097a692a2f3db583b4ea7e3cead8"
+      optional: true
