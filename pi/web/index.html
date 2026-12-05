@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07050d">
+<title>T.H.I.R.D. Eye</title>
+<style>
+/* palette is taken from the thermal ramp itself: the cold end of an iron
+   colormap is deep violet, the hot end is amber through white. so the room
+   reads cool, a person reads warm, and an alarm reads hot. no web fonts,
+   because the pi serves this over a hotspot that may have no internet. */
+:root{
+  --void:#07050d; --panel:#120c1e; --panel2:#1a1030; --edge:#2b2047;
+  --text:#ece7f5; --mute:#9488ad; --faint:#6b6084;
+  --cold:#49d2e6; --warm:#ffb03a; --hot:#ff4d6d;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--void);color:var(--text);font-family:var(--sans);
+  font-size:15px;line-height:1.5;
+  padding:0 16px calc(48px + env(safe-area-inset-bottom,0px));
+  max-width:600px;margin-inline:auto;
+  padding-top:env(safe-area-inset-top,0px);
+}
+body.alarm{background:
+  radial-gradient(140% 70% at 50% 0%,rgba(255,77,109,.16) 0%,transparent 62%),var(--void)}
+
+/* ---- status strip ------------------------------------------------- */
+.strip{display:flex;align-items:center;gap:10px;padding:16px 0 14px;
+  border-bottom:1px solid var(--edge)}
+.iris{width:30px;height:30px;border-radius:50%;flex:0 0 auto;position:relative;
+  background:conic-gradient(from 210deg,#2b2047,#49d2e6,#ffb03a,#ff4d6d,#2b2047);
+  display:grid;place-items:center}
+.iris::after{content:"";width:11px;height:11px;border-radius:50%;background:var(--void);
+  box-shadow:0 0 0 2.5px rgba(7,5,13,.85)}
+.wordmark{font-size:14.5px;font-weight:700;letter-spacing:.2em;margin:0;line-height:1.1}
+.strip .sub{font-size:10.5px;color:var(--faint);letter-spacing:.02em;margin-top:2px}
+.chips{margin-left:auto;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.chip{font-family:var(--mono);font-size:10px;color:var(--mute);display:flex;
+  align-items:center;gap:5px;white-space:nowrap}
+.led{width:6px;height:6px;border-radius:50%;background:var(--faint);flex:0 0 auto}
+.led.ok{background:var(--cold);box-shadow:0 0 7px var(--cold)}
+.led.bad{background:var(--hot);box-shadow:0 0 7px var(--hot)}
+.led.wait{background:var(--warm);box-shadow:0 0 7px var(--warm)}
+
+/* ---- alarm --------------------------------------------------------- */
+#alarm{display:none;margin:14px 0 0;border:1px solid var(--hot);border-radius:4px;
+  background:linear-gradient(180deg,rgba(255,77,109,.14),rgba(255,77,109,.03))}
+#alarm.on{display:block}
+.alarmTop{padding:16px 16px 14px;border-bottom:1px solid rgba(255,77,109,.3)}
+#alarmKind{font-size:27px;font-weight:800;letter-spacing:-.01em;color:#ff8296;line-height:1.1}
+#alarmWhen{font-family:var(--mono);font-size:11.5px;color:var(--mute);margin-top:5px}
+#alarmWhat{font-size:13.5px;color:#e5c3cb;margin-top:9px;max-width:46ch}
+.acts{display:grid;grid-template-columns:1fr auto;gap:9px;padding:13px 16px 16px}
+button{font-family:inherit;font-size:14px;font-weight:600;border:0;cursor:pointer;
+  border-radius:3px;padding:14px 16px;color:var(--text);background:var(--panel2);
+  border:1px solid var(--edge)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.45}
+button:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+.danger{background:var(--hot);border-color:var(--hot);color:#2a0009}
+
+/* ---- warmup notice -------------------------------------------------- */
+#notice{display:none;margin-top:14px;border-left:3px solid var(--warm);
+  background:var(--panel);padding:13px 15px}
+#notice.on{display:block}
+#notice b{color:var(--warm);font-weight:650}
+#noticeBody{font-size:13.5px;color:var(--mute);margin-top:4px;max-width:52ch}
+#notice button{margin-top:11px;padding:10px 14px;font-size:13px}
+
+/* ---- hero instrument ------------------------------------------------ */
+.instrument{margin-top:18px}
+.frameRow{display:grid;grid-template-columns:1fr 46px;gap:10px;align-items:stretch}
+canvas{width:100%;height:auto;display:block;background:#05030a;
+  border:1px solid var(--edge);border-radius:3px}
+.scale{display:flex;flex-direction:column;justify-content:space-between;
+  padding:1px 0;font-family:var(--mono);font-size:10px;color:var(--mute)}
+.scaleBar{flex:1;width:11px;border-radius:2px;margin:5px 0 5px 1px;
+  border:1px solid var(--edge);
+  background:linear-gradient(to top,#040610,#46146e 25%,#c82d50 50%,#ff8c1e 72%,#fff8dc)}
+.scaleWrap{display:flex;gap:7px;height:100%}
+.views{display:flex;gap:0;margin-top:10px;border:1px solid var(--edge);border-radius:3px;
+  overflow:hidden;width:max-content}
+.views button{border:0;border-radius:0;padding:7px 14px;font-size:11px;font-weight:600;
+  letter-spacing:.09em;background:transparent;color:var(--faint)}
+.views button.sel{background:var(--panel2);color:var(--text)}
+.views button+button{border-left:1px solid var(--edge)}
+
+.verdict{margin-top:20px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+#state{font-size:40px;font-weight:800;letter-spacing:-.025em;line-height:1}
+#stateFor{font-family:var(--mono);font-size:12px;color:var(--faint)}
+#stateNote{font-size:14px;color:var(--mute);margin-top:7px;max-width:48ch}
+
+/* ---- activity barcode ----------------------------------------------- */
+.bars{display:flex;gap:1.5px;height:26px;align-items:flex-end;margin-top:16px}
+.bars i{flex:1;background:var(--edge);border-radius:1px;min-width:0;height:34%}
+.bars i.u{background:var(--warm);height:68%}
+.bars i.l{background:var(--hot);height:100%}
+.barsCap{display:flex;justify-content:space-between;font-family:var(--mono);
+  font-size:9.5px;color:var(--faint);margin-top:5px}
+
+/* ---- sections -------------------------------------------------------- */
+section{margin-top:34px}
+.head{display:flex;align-items:baseline;justify-content:space-between;
+  padding-bottom:9px;border-bottom:1px solid var(--edge)}
+.head h2{font-size:12.5px;font-weight:700;letter-spacing:.13em;margin:0}
+.head span{font-family:var(--mono);font-size:10px;color:var(--faint)}
+
+.read{display:grid;grid-template-columns:6.1rem 1fr;gap:3px 14px;
+  padding:13px 0;border-bottom:1px solid rgba(43,32,71,.55)}
+.read:last-child{border-bottom:0}
+.read dt{font-family:var(--mono);font-size:17px;font-weight:600;white-space:nowrap;
+  font-variant-numeric:tabular-nums;grid-row:span 2;align-self:center;letter-spacing:-.02em}
+.read .nm{font-size:13.5px;font-weight:600}
+.read .ds{font-size:12.5px;color:var(--mute);max-width:44ch}
+dl{margin:0}
+
+.ev{display:grid;grid-template-columns:auto 1fr auto;gap:13px;align-items:center;
+  padding:13px 0;border-bottom:1px solid rgba(43,32,71,.55)}
+.ev:last-child{border-bottom:0}
+.tick{width:3px;height:34px;border-radius:2px;background:var(--faint)}
+.ev .k{font-size:13px;font-weight:700;letter-spacing:.04em}
+.ev .t{font-family:var(--mono);font-size:11px;color:var(--mute);margin-top:2px}
+.ev button{padding:8px 13px;font-size:11.5px;font-weight:600}
+.blank{color:var(--faint);font-size:13.5px;padding:22px 0;text-align:center}
+
+#replay{display:none;margin-top:14px;border:1px solid var(--edge);border-radius:3px;
+  padding:12px}
+#replay.on{display:block}
+.replayBar{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
+#replayLabel{font-family:var(--mono);font-size:11px;color:var(--mute)}
+
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:11px 18px;margin-top:14px}
+.meta div{font-family:var(--mono);font-size:11px;color:var(--mute);
+  display:flex;justify-content:space-between;gap:10px;
+  border-bottom:1px solid rgba(43,32,71,.4);padding-bottom:7px}
+.meta b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+footer{margin-top:30px;padding-top:16px;border-top:1px solid var(--edge);
+  font-size:11px;color:var(--faint);line-height:1.6}
+@media (prefers-reduced-motion:no-preference){
+  #alarm.on{animation:breathe 2.4s ease-in-out infinite}
+  @keyframes breathe{0%,100%{box-shadow:0 0 0 0 rgba(255,77,109,.22)}
+                     50%{box-shadow:0 0 26px 0 rgba(255,77,109,.1)}}
+}
+</style>
+</head>
+<body>
+
+<div class="strip">
+  <div class="iris"></div>
+  <div>
+    <h1 class="wordmark">T.H.I.R.D. EYE</h1>
+    <div class="sub">Thermal hazard identification &amp; response</div>
+  </div>
+  <div class="chips">
+    <span class="chip"><i class="led" id="liveLed"></i><span id="liveTxt">connecting</span></span>
+    <span class="chip"><i class="led" id="lockLed"></i><span id="lockTxt">lock unknown</span></span>
+  </div>
+</div>
+
+<div id="alarm">
+  <div class="alarmTop">
+    <div id="alarmKind">Fall detected</div>
+    <div id="alarmWhen"></div>
+    <div id="alarmWhat">The door is locked. Hold unlock while you push it open, the bolt springs back out as soon as you let go.</div>
+  </div>
+  <div class="acts">
+    <button class="danger" id="unlockBtn">Unlock the door</button>
+    <button id="dismissBtn">Dismiss</button>
+  </div>
+</div>
+
+<div id="notice">
+  <b>The room reference may include a person</b>
+  <div id="noticeBody"></div>
+  <button id="relearnBtn">Learn the room again</button>
+</div>
+
+<div class="instrument">
+  <div class="frameRow">
+    <canvas id="cv" width="512" height="384"></canvas>
+    <div class="scaleWrap">
+      <div class="scaleBar"></div>
+      <div class="scale"><span id="scaleHi">--</span><span id="scaleLo">--</span></div>
+    </div>
+  </div>
+  <div class="views">
+    <button id="vSmooth" class="sel">SMOOTH</button>
+    <button id="vRaw">SENSOR</button>
+  </div>
+
+  <div class="verdict">
+    <div id="state">--</div>
+    <div id="stateFor"></div>
+  </div>
+  <div id="stateNote">Waiting for the sensor.</div>
+
+  <div class="bars" id="bars"></div>
+  <div class="barsCap"><span id="barsFrom">90 seconds ago</span><span>now</span></div>
+</div>
+
+<section>
+  <div class="head"><h2>READINGS</h2><span>updated 4&times; a second</span></div>
+  <dl id="readings"></dl>
+</section>
+
+<section>
+  <div class="head"><h2>ACTIVITY</h2><span id="evCount"></span></div>
+  <div id="events"><div class="blank">Nothing has happened yet. Events appear here with the time and a replay of the ten seconds around them.</div></div>
+  <div id="replay">
+    <canvas id="replayCv" width="512" height="384"></canvas>
+    <div class="replayBar">
+      <span id="replayLabel">replay</span>
+      <button id="replayClose">Close</button>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="head"><h2>DEVICE</h2><span>Raspberry Pi 4 &amp; MLX90640</span></div>
+  <div class="meta">
+    <div>uptime <b id="mUp">--</b></div>
+    <div>frames <b id="mFrames">--</b></div>
+    <div>sensor <b>32&times;24</b></div>
+    <div>rate <b>4 Hz</b></div>
+  </div>
+</section>
+
+<footer>
+  No camera and no microphone. The sensor reads heat only, at 768 pixels, which is
+  too coarse to identify anyone. Nothing leaves the device.
+</footer>
+
+<script>
+const cv = document.getElementById('cv');
+const replayCv = document.getElementById('replayCv');
+// the pi sends 768 raw temperatures. all upscaling happens here in the browser,
+// so it costs the pi nothing. SRCNN was built and measured against this and is
+// not used: it came out 1.5x rougher at the sensor grid on 100% of frames.
+const off = document.createElement('canvas'); off.width = 32; off.height = 24;
+const offCtx = off.getContext('2d');
+let SMOOTH = true;
+
+function ramp(t){
+  t = Math.max(0, Math.min(1, t));
+  const stops=[[0,4,6,16],[0.25,70,20,110],[0.5,200,45,80],[0.72,255,140,30],[1,255,248,220]];
+  for(let i=0;i<stops.length-1;i++){
+    const a=stops[i], b=stops[i+1];
+    if(t>=a[0] && t<=b[0]){
+      const f=(t-a[0])/(b[0]-a[0]);
+      return [a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f, a[3]+(b[3]-a[3])*f];
+    }
+  }
+  return [255,248,220];
+}
+
+function draw(canvas, frame){
+  if(!frame || frame.length !== 768) return;
+  let lo=Infinity, hi=-Infinity;
+  for(const v of frame){ if(v<lo)lo=v; if(v>hi)hi=v; }
+  if(hi-lo < 1.5) hi = lo + 1.5;
+  const img = offCtx.createImageData(32,24);
+  for(let i=0;i<768;i++){
+    const c = ramp((frame[i]-lo)/(hi-lo));
+    img.data[i*4]=c[0]; img.data[i*4+1]=c[1]; img.data[i*4+2]=c[2]; img.data[i*4+3]=255;
+  }
+  offCtx.putImageData(img,0,0);
+  const g = canvas.getContext('2d');
+  g.imageSmoothingEnabled = SMOOTH;
+  if(SMOOTH) g.imageSmoothingQuality = 'high';
+  g.clearRect(0,0,canvas.width,canvas.height);
+  g.drawImage(off, 0, 0, canvas.width, canvas.height);
+}
+function setView(sm){
+  SMOOTH = sm;
+  document.getElementById('vSmooth').classList.toggle('sel', sm);
+  document.getElementById('vRaw').classList.toggle('sel', !sm);
+}
+document.getElementById('vSmooth').onclick = ()=>setView(true);
+document.getElementById('vRaw').onclick = ()=>setView(false);
+
+const TONE = {EMPTY:'var(--cold)', UPRIGHT:'var(--warm)', LYING:'var(--hot)'};
+const SAYS = {
+  EMPTY:   'Nobody in the room. The reference updates while it is clear.',
+  UPRIGHT: 'Someone is in the room and standing or sitting.',
+  LYING:   'Someone is flat on the floor. If they got there quickly, that is a fall.'
+};
+
+// each reading gets a plain description. a number with no explanation is
+// decoration, and the panel will ask what it means.
+function readings(d){
+  return [
+    ['BODY PX', d.px, 'Pixels warmer than the empty room',
+     'Fifteen or more means somebody is in the room.'],
+    ['SHAPE', (d.elong||0).toFixed(2), 'How stretched the warm shape is',
+     'A standing person measures about 1.2. Flat on the floor is 1.5 and above.'],
+    ['LIFT', (d.contrast||0).toFixed(1) + ' °C', 'Body heat above the room',
+     'Around 1.6 °C in an empty room. Four or more with a person present.'],
+    ['RANGE', (d.tmin??'--') + '–' + (d.tmax??'--'), 'Coldest and warmest pixel, °C',
+     'Fire is called when three pixels pass 60 °C.']
+  ];
+}
+function paintReadings(d){
+  document.getElementById('readings').innerHTML = readings(d).map(r=>
+    `<div class="read"><dt>${r[1]}</dt><dd class="nm">${r[2]}</dd>
+     <dd class="ds">${r[3]}</dd></div>`).join('');
+}
+
+const HIST = [];
+function paintBars(st){
+  HIST.push(st); if(HIST.length>90) HIST.shift();
+  document.getElementById('bars').innerHTML = HIST.map(s=>
+    `<i class="${s==='LYING'?'l':s==='UPRIGHT'?'u':''}"></i>`).join('');
+  document.getElementById('barsFrom').textContent =
+    Math.round(HIST.length/4) + ' seconds ago';
+}
+
+function dur(s){
+  s = Math.max(0, s|0);
+  if(s < 60) return s + 's';
+  if(s < 3600) return (s/60|0) + 'm ' + (s%60) + 's';
+  return (s/3600|0) + 'h ' + ((s%3600)/60|0) + 'm';
+}
+
+let lastAlarmId = null, stateSince = Date.now(), lastState = null;
+
+async function tick(){
+  try{
+    const d = await (await fetch('/api/live')).json();
+    document.getElementById('liveLed').className = 'led ok';
+    document.getElementById('liveTxt').textContent = 'live';
+
+    const st = d.state || '--';
+    if(st !== lastState){ lastState = st; stateSince = Date.now(); }
+    const el = document.getElementById('state');
+    el.textContent = st.indexOf('learning')===0 ? 'LEARNING' : st;
+    el.style.color = TONE[st] || 'var(--text)';
+    document.getElementById('stateFor').textContent =
+      'for ' + dur((Date.now()-stateSince)/1000);
+    document.getElementById('stateNote').textContent = SAYS[st] ||
+      (st.indexOf('learning')===0
+        ? 'Building a picture of the empty room. Stay out of frame.'
+        : 'Waiting for the sensor.');
+
+    document.getElementById('scaleHi').textContent = (d.tmax ?? '--');
+    document.getElementById('scaleLo').textContent = (d.tmin ?? '--');
+    paintReadings(d);
+    paintBars(st);
+    draw(cv, d.frame);
+
+    document.getElementById('mUp').textContent = dur(d.uptime||0);
+    document.getElementById('mFrames').textContent = (d.frames_seen||0).toLocaleString();
+
+    const ll = document.getElementById('lockLed');
+    ll.className = 'led ' + (d.lock==='online'?'ok':d.lock==='offline'?'bad':'wait');
+    document.getElementById('lockTxt').textContent = 'lock ' + d.lock;
+
+    const nb = document.getElementById('notice');
+    if(d.warn){ nb.classList.add('on'); document.getElementById('noticeBody').textContent = d.warn; }
+    else nb.classList.remove('on');
+
+    const box = document.getElementById('alarm');
+    if(d.alert){
+      box.classList.add('on'); document.body.classList.add('alarm');
+      document.getElementById('alarmKind').textContent =
+        d.alert.kind === 'FIRE' ? 'Fire detected' : 'Fall detected';
+      document.getElementById('alarmWhen').textContent = d.alert.at;
+      if(d.alert.id !== lastAlarmId){
+        lastAlarmId = d.alert.id;
+        if(navigator.vibrate) navigator.vibrate([180,90,180]);
+        loadEvents();
+      }
+    } else {
+      box.classList.remove('on'); document.body.classList.remove('alarm');
+    }
+  }catch(e){
+    document.getElementById('liveLed').className = 'led bad';
+    document.getElementById('liveTxt').textContent = 'no connection';
+  }
+}
+
+const EVTONE = {FALL:'var(--hot)', FIRE:'var(--warm)', UNLOCK:'var(--cold)'};
+async function loadEvents(){
+  try{
+    const ev = await (await fetch('/api/events')).json();
+    const host = document.getElementById('events');
+    document.getElementById('evCount').textContent =
+      ev.length ? ev.length + (ev.length===1?' event':' events') : '';
+    if(!ev.length){
+      host.innerHTML = '<div class="blank">Nothing has happened yet. Events appear here with the time and a replay of the ten seconds around them.</div>';
+      return;
+    }
+    host.innerHTML = ev.map(e=>{
+      const c = EVTONE[e.kind] || 'var(--mute)';
+      const btn = (e.kind==='FALL'||e.kind==='FIRE')
+        ? `<button onclick="playClip('${e.id}','${e.kind} at ${e.at}')">Replay</button>` : '<span></span>';
+      return `<div class="ev"><i class="tick" style="background:${c}"></i>
+        <div><div class="k" style="color:${c}">${e.kind}</div>
+        <div class="t">${e.at}${e.note? ' &middot; '+e.note : ''}</div></div>${btn}</div>`;
+    }).join('');
+  }catch(e){}
+}
+
+let clipTimer = null;
+async function playClip(id, label){
+  try{
+    const d = await (await fetch('/api/clip/'+id)).json();
+    if(!d.frames || !d.frames.length) return;
+    document.getElementById('replayLabel').textContent = label;
+    document.getElementById('replay').classList.add('on');
+    let k = 0;
+    clearInterval(clipTimer);
+    clipTimer = setInterval(()=>{ draw(replayCv, d.frames[k++ % d.frames.length]); }, 120);
+    document.getElementById('replay').scrollIntoView({behavior:'smooth', block:'nearest'});
+  }catch(e){}
+}
+document.getElementById('replayClose').onclick = ()=>{
+  clearInterval(clipTimer);
+  document.getElementById('replay').classList.remove('on');
+};
+
+document.getElementById('unlockBtn').onclick = async function(){
+  if(!confirm('Unlock the door now?')) return;
+  this.disabled = true; this.textContent = 'Unlocking';
+  try{
+    const r = await (await fetch('/api/unlock',{method:'POST'})).json();
+    this.textContent = r.ok ? 'Unlocked, push now' : 'Could not unlock';
+    if(!r.ok) alert('The lock did not answer: ' + r.msg);
+  }catch(e){ this.textContent = 'Could not unlock'; }
+  loadEvents();
+  setTimeout(()=>{ this.disabled=false; this.textContent='Unlock the door'; }, 5000);
+};
+document.getElementById('dismissBtn').onclick = async ()=>{
+  await fetch('/api/dismiss',{method:'POST'});
+  document.getElementById('alarm').classList.remove('on');
+  document.body.classList.remove('alarm');
+};
+document.getElementById('relearnBtn').onclick = async function(){
+  this.disabled = true; this.textContent = 'Learning, stay out of frame';
+  try{ await fetch('/api/relearn',{method:'POST'}); }catch(e){}
+  setTimeout(()=>{ this.disabled=false; this.textContent='Learn the room again'; }, 7000);
+};
+
+setInterval(tick, 250);
+setInterval(loadEvents, 10000);
+tick(); loadEvents();
+</script>
+</body>
+</html>

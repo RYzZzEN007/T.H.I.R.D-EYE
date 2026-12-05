@@ -1,0 +1,18 @@
+{
+ "val_psnr_srcnn": 47.011651065317146,
+ "val_psnr_bicubic": 46.38146753101421,
+ "gain_db": 0.6301835343029367,
+ "val_clips": [
+  "fall_008.npy",
+  "fall_014.npy",
+  "fall_015.npy",
+  "fall_030.npy",
+  "fall_032.npy",
+  "fall_033.npy",
+  "fall_035.npy",
+  "fall_042.npy"
+ ],
+ "n_train_frames": 1080,
+ "n_val_frames": 240,
+ "params": 8129
+}

@@ -13,6 +13,8 @@ LYING_AREA = 55              # standing up to 52, lying 50 and above
 LYING_ELONG_STRONG = 2.2     # elongated enough on its own
 SMOOTH = 3                   # frames that must agree before posture changes
 FIRE_TEMP = 60.0
+FIRE_PX = 3                  # pixels over FIRE_TEMP before it counts
+WARM_CONTRAST = 3.0          # empty room measured 1.65 C, person present 4.1 to 4.3
 
 ys, xs = np.mgrid[0:24, 0:32]
 
@@ -33,8 +35,9 @@ def normalize(frame):
     return np.clip(rel / hi, 0, 1).astype(np.float32), hi
 
 
-def blob(norm, thr=0.5):
-    m = norm > thr
+def blob(mask_src, thr=0.5):
+    """geometry from a boolean mask, or from a normalized frame if given one."""
+    m = mask_src if mask_src.dtype == bool else (mask_src > thr)
     n = int(m.sum())
     if n < 6:
         return 0, 0.0, 0.0, 0.0
@@ -52,6 +55,14 @@ class Background:
         self.warmup = warmup
         self.bg = None
         self.seen = 0
+        self.suspect = False     # someone was probably in frame during warmup
+
+    def reset(self):
+        """throw the baseline away and learn the room again."""
+        self.buf.clear()
+        self.bg = None
+        self.seen = 0
+        self.suspect = False
 
     def present(self, frame):
         if self.bg is None:
@@ -63,10 +74,21 @@ class Background:
             return 0
         return int((clean(frame) - self.bg > PRESENT_DELTA).sum())
 
+    def mask(self, frame):
+        """pixels genuinely warmer than the empty room. this is what geometry
+        is measured on, so area and px can never disagree."""
+        if self.bg is None:
+            return np.zeros((24, 32), dtype=bool)
+        return (clean(frame) - self.bg) > PRESENT_DELTA
+
     def update(self, frame):
         f = clean(frame)
         self.seen += 1
         if self.seen <= self.warmup:
+            # if the room looks occupied while we are learning it, the person
+            # gets baked into the baseline and never detected again. flag it.
+            if normalize(f)[1] > WARM_CONTRAST:
+                self.suspect = True
             self.buf.append(f)
             if self.seen == self.warmup:
                 self.bg = np.percentile(np.stack(self.buf), 20, axis=0)
@@ -139,4 +161,9 @@ class FallState:
 
 
 def fire(frame):
-    return bool(clean(frame).max() >= FIRE_TEMP)
+    """reads the RAW frame on purpose. clean() clips to TMAX (45 C), so a
+    60 C test applied after clean() can never be true. needs FIRE_PX pixels
+    so one dead or glitched pixel cannot raise a fire alarm."""
+    f = np.asarray(frame, dtype=np.float32).reshape(24, 32)
+    f = np.nan_to_num(f, nan=0.0, posinf=0.0, neginf=0.0)
+    return bool(int((f >= FIRE_TEMP).sum()) >= FIRE_PX)

@@ -69,7 +69,7 @@ try:
         present = px >= 15
 
         if present:
-            area, elong, cy, cx = blob(n)
+            area, elong, cy, cx = blob(bg.mask(raw))
             state = pos.step(area, elong)
         else:
             area = elong = cy = cx = 0.0
