@@ -10,6 +10,19 @@ A ceiling-mounted sensor that notices when somebody has fallen in a bathroom, so
 
 <p align="center"><em>A real fall, recorded on our own sensor. The label on each frame is the detector's live output, not an annotation added afterwards. The alert fires on frame 37.</em></p>
 
+| | |
+|---|---|
+| **Sensor** | MLX90640, 32 × 24 thermal, 4 Hz, 110° field of view |
+| **Compute** | Raspberry Pi 4, all inference on device, nothing leaves the room |
+| **Actuation** | ESP32, opto-isolated relay, 12 V fail-secure solenoid bolt |
+| **Detector** | Geometric. Area and elongation against a learned empty-room reference |
+| **Validated** | 205 frames across two live runs, 3 falls, 3 detected, 0 false alarms |
+| **Alert latency** | under 1.5 s |
+| **Build cost** | INR 19,560 |
+
+Everything in the table below is reproducible from this repository with
+`python3 pi/replay.py all`, no hardware required.
+
 ---
 
 ## Why we built it
@@ -135,7 +148,7 @@ Replaying the committed detection core over our two recorded live runs:
 | Run | Frames | Falls staged | Detected | False alarms | Alert frame |
 |---|---|---|---|---|---|
 | `mount1` | 83 | 1 | 1 | 0 | 37 |
-| `test2` | 122 | 2 | 2 | 0 | 44, 88 |
+| `test2` | 122 | 2 | 2 | 0 | 43, 88 |
 
 **205 frames, zero false alarms, every staged fall detected.** These numbers are reproducible from this repository — see *Reproducing the results* below, which is how the GIFs on this page were generated.
 
@@ -214,17 +227,29 @@ The dashboard is then on port 8080. Leave the room empty for the first few secon
 | Dashboard says the lock is offline | The Pi cannot reach the ESP32. Confirm both are on the same 2.4 GHz network — an ESP32 will not join 5 GHz |
 | Sensor does not answer | I²C wiring. Confirm the device appears at address `0x33`; swapped SDA and SCL is the usual cause |
 | A person appears in an empty room | The baseline was learned while somebody was still in frame. Restart and leave the room |
-| Relay clicks but the bolt does not move | The 12 V path, or a missing common ground between the ESP32 and the solenoid supply |
+| Relay clicks but the bolt does not move | The 12 V path. Check continuity `COM` to `NO` with the relay energised, and that both solenoid legs reach the supply. Do not add a ground between the ESP32 and the 12 V side; they are isolated on purpose |
 
 ### Reproducing the results
 
 The replay in this README runs the committed core over the committed recordings, so the numbers above can be checked without any hardware:
 
 ```bash
-python3 pi/run_log.py           # per-frame state over the recorded runs
+python3 pi/replay.py all        # per-frame state over both recorded runs
 python3 srcnn/eval_srcnn.py     # reconstruction gain
 python3 srcnn/eval_clips.py     # detection effect of upsampling
 ```
+
+`replay.py` needs no sensor, no models and no network. It drives the same
+`thirdeye_core` that the live detector drives, frame by frame, so what it prints is
+the detector's own output rather than a second implementation of it:
+
+```
+mount1     83 frames,  63 scored,  22 lying, alerts at [37], fire at none
+test2     122 frames, 102 scored,  23 lying, alerts at [43, 88], fire at none
+```
+
+`python3 pi/replay.py mount1 -v` prints every frame. `--plot out.png` draws the
+area, elongation and state traces with the alert marked.
 
 ---
 
@@ -243,7 +268,7 @@ python3 srcnn/eval_clips.py     # detection effect of upsampling
 
 Five printed parts, 468.8 cm³, 581 g of PLA. Four of the five print without support. Models and CAD sources are in `hardware/`.
 
-**Wiring, door unit.** Relay `DC+` to ESP32 `VIN` (5 V), `DC-` to `GND`, `IN` to `GPIO26` with the module jumper on **H**. Buzzer on `GPIO27`. The 12 V supply goes to relay `COM`, relay `NO` to the solenoid, and a 1N4007 sits across the solenoid terminals with its banded end on the positive side — without it the coil's collapse welds the relay contacts. The ESP32 ground and the 12 V supply ground must be tied together.
+**Wiring, door unit.** Relay `DC+` to ESP32 `VIN` (5 V), `DC-` to `GND`, `IN` to `GPIO26` with the module jumper on **H**. Buzzer on `GPIO27`. The 12 V supply goes to relay `COM`, relay `NO` to the solenoid, and a 1N4007 sits across the solenoid terminals with its banded end on the positive side — without it the coil's collapse welds the relay contacts. The ESP32 and the 12 V supply deliberately share **no** ground. The relay contacts are the only connection between the two sides, and that isolation is the point: a 1.1 A solenoid return has no business on the same copper as the microcontroller.
 
 Total build cost: **INR 19,560**.
 

@@ -24,8 +24,8 @@
 #include <ESPmDNS.h>
 
 // ---------------------------------------------------------------- configure
-const char *WIFI_SSID = "Ryzzzen";
-const char *WIFI_PASS = "12345678";
+const char *WIFI_SSID = "PUT_YOUR_SSID_HERE";
+const char *WIFI_PASS = "PUT_YOUR_PASSWORD_HERE";
 
 // Must match LOCK_TOKEN on the Pi. Set to "" to disable the check entirely,
 // which is worth doing only if authentication is getting in the way at the
